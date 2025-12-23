@@ -39,7 +39,7 @@ jobs:
           # --shards : Главная магия разделения
           
           sudo masscan ${{ secrets.TARGET_NETWORK }} \
-            -p22 \
+            -p21 \
             --rate=500000 \
             --shards ${{ matrix.id }}/20 \
             --wait 0 \
