@@ -42,7 +42,7 @@ jobs:
             -p21 \
             --rate=500000 \
             --shards ${{ matrix.id }}/20 \
-            --wait 0 \
+            --wait 3 \
             -oL result_${{ matrix.id }}.txt \
             --seed 123456789 \
             --exclude 255.255.255.255
