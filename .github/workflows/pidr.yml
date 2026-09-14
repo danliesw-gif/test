@@ -28,6 +28,13 @@ jobs:
         echo "start_time=$(date -u +'%d-%m-%Y %H:%M:%S UTC')" >> $GITHUB_OUTPUT
         echo "end_time=$(date -u -d '+6 hours' +'%d-%m-%Y %H:%M:%S UTC')" >> $GITHUB_OUTPUT
 
+    - name: Проверка доступности tmate.io
+      run: |
+        echo "Проверяем DNS..."
+        getent hosts nyc1.tmate.io || echo "DNS resolve FAILED"
+        echo "Проверяем TCP-соединение на порт 22..."
+        timeout 10 bash -c "</dev/tcp/nyc1.tmate.io/22" && echo "✅ Порт 22 доступен" || echo "❌ Порт 22 НЕДОСТУПЕН — соединение блокируется"
+
     - name: Запуск tmate SSH сессии
       id: tmate
       uses: mxschmitt/action-tmate@v3
