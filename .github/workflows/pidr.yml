@@ -1,0 +1,62 @@
+name: Debug Session via tmate (curl)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  debug_session:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360 # ~6 часов
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Установка Debian пакетов и Python библиотек
+      run: |
+        sudo apt-get update
+        # При необходимости добавьте сюда другие debian-пакеты
+        # sudo apt-get install -y <package-name>
+
+        echo "Установка Python библиотек..."
+        pip install requests paramiko tqdm colorama
+        echo "✅ Зависимости установлены"
+
+    - name: Расчет времени работы
+      id: time
+      run: |
+        echo "start_time=$(date -u +'%d-%m-%Y %H:%M:%S UTC')" >> $GITHUB_OUTPUT
+        echo "end_time=$(date -u -d '+6 hours' +'%d-%m-%Y %H:%M:%S UTC')" >> $GITHUB_OUTPUT
+
+    - name: Запуск tmate SSH сессии
+      id: tmate
+      uses: mxschmitt/action-tmate@v3
+      with:
+        detached: true # Запускает tmate в фоновом режиме
+
+    - name: Отправка уведомления в Telegram через curl
+      env:
+        TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      run: |
+        # Правильные имена outputs у action-tmate: ssh-command и web-url
+        SSH_CONNECTION="${{ steps.tmate.outputs.ssh-command }}"
+        WEB_URL="${{ steps.tmate.outputs.web-url }}"
+
+        # Формируем текст сообщения
+        MESSAGE_TEXT="*🔴 Удаленная сессия для отладки запущена 🔴*%0A%0A"
+        MESSAGE_TEXT+="*✨ Начало работы:* ${{ steps.time.outputs.start_time }}%0A"
+        MESSAGE_TEXT+="*⏳ Плановое окончание:* ${{ steps.time.outputs.end_time }}%0A%0A"
+        MESSAGE_TEXT+="----------------------------------------%0A%0A"
+        MESSAGE_TEXT+="*💻 Данные для подключения по SSH:*%0A"
+        MESSAGE_TEXT+="\`\`\`%0A${SSH_CONNECTION}%0A\`\`\`%0A%0A"
+        MESSAGE_TEXT+="*🌐 Web Shell (откройте в браузере):*%0A"
+        MESSAGE_TEXT+="${WEB_URL}%0A%0A"
+        MESSAGE_TEXT+="----------------------------------------%0A%0A"
+        MESSAGE_TEXT+="*ℹ️ Сессия будет активна, пока выполняется рабочий процесс (около 6 часов).*"
+
+        # Отправляем сообщение с помощью curl
+        curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+        -d "chat_id=${TELEGRAM_CHAT_ID}" \
+        -d "text=${MESSAGE_TEXT}" \
+        -d "parse_mode=Markdown"
