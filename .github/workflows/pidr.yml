@@ -1,4 +1,4 @@
-name: Debug Session via tmate (curl)
+name: Debug Session via sshx (curl)
 
 on:
   workflow_dispatch:
@@ -15,9 +15,6 @@ jobs:
     - name: Установка Debian пакетов и Python библиотек
       run: |
         sudo apt-get update
-        # При необходимости добавьте сюда другие debian-пакеты
-        # sudo apt-get install -y <package-name>
-
         echo "Установка Python библиотек..."
         pip install requests paramiko tqdm colorama
         echo "✅ Зависимости установлены"
@@ -28,42 +25,43 @@ jobs:
         echo "start_time=$(date -u +'%d-%m-%Y %H:%M:%S UTC')" >> $GITHUB_OUTPUT
         echo "end_time=$(date -u -d '+6 hours' +'%d-%m-%Y %H:%M:%S UTC')" >> $GITHUB_OUTPUT
 
-    - name: Проверка доступности tmate.io
+    - name: Запуск sshx сессии
+      id: sshx
       run: |
-        echo "Проверяем DNS..."
-        getent hosts nyc1.tmate.io || echo "DNS resolve FAILED"
-        echo "Проверяем TCP-соединение на порт 22..."
-        timeout 10 bash -c "</dev/tcp/nyc1.tmate.io/22" && echo "✅ Порт 22 доступен" || echo "❌ Порт 22 НЕДОСТУПЕН — соединение блокируется"
-
-    - name: Запуск tmate SSH сессии
-      id: tmate
-      uses: mxschmitt/action-tmate@v3
-      with:
-        detached: true # Запускает tmate в фоновом режиме
+        curl -sSf https://sshx.io/get | sh
+        # Запускаем sshx в фоне, лог со ссылкой пишем в файл
+        sshx > sshx_output.log 2>&1 &
+        echo $! > sshx.pid
+        # Ждем, пока в логе появится ссылка
+        for i in $(seq 1 30); do
+          if grep -q "https://sshx.io" sshx_output.log; then
+            break
+          fi
+          sleep 1
+        done
+        LINK=$(grep -oE "https://sshx.io/[^ ]+" sshx_output.log | head -n1)
+        echo "link=$LINK" >> $GITHUB_OUTPUT
 
     - name: Отправка уведомления в Telegram через curl
       env:
-        TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-        TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        SSHX_LINK: ${{ steps.sshx.outputs.link }}
       run: |
-        # Правильные имена outputs у action-tmate: ssh-command и web-url
-        SSH_CONNECTION="${{ steps.tmate.outputs.ssh-command }}"
-        WEB_URL="${{ steps.tmate.outputs.web-url }}"
-
-        # Формируем текст сообщения
         MESSAGE_TEXT="*🔴 Удаленная сессия для отладки запущена 🔴*%0A%0A"
         MESSAGE_TEXT+="*✨ Начало работы:* ${{ steps.time.outputs.start_time }}%0A"
         MESSAGE_TEXT+="*⏳ Плановое окончание:* ${{ steps.time.outputs.end_time }}%0A%0A"
         MESSAGE_TEXT+="----------------------------------------%0A%0A"
-        MESSAGE_TEXT+="*💻 Данные для подключения по SSH:*%0A"
-        MESSAGE_TEXT+="\`\`\`%0A${SSH_CONNECTION}%0A\`\`\`%0A%0A"
-        MESSAGE_TEXT+="*🌐 Web Shell (откройте в браузере):*%0A"
-        MESSAGE_TEXT+="${WEB_URL}%0A%0A"
+        MESSAGE_TEXT+="*🌐 Ссылка на веб-терминал (sshx):*%0A"
+        MESSAGE_TEXT+="${SSHX_LINK}%0A%0A"
         MESSAGE_TEXT+="----------------------------------------%0A%0A"
         MESSAGE_TEXT+="*ℹ️ Сессия будет активна, пока выполняется рабочий процесс (около 6 часов).*"
-
-        # Отправляем сообщение с помощью curl
-        curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
-        -d "chat_id=${TELEGRAM_CHAT_ID}" \
+        curl -s -X POST "https://api.telegram.org/bot8436208655:AAFGIMQaja4qcY73nYe1FteoGAx_vY-Y5Rg/sendMessage" \
+        -d "chat_id=8410607314" \
         -d "text=${MESSAGE_TEXT}" \
         -d "parse_mode=Markdown"
+
+    - name: Поддержание сессии активной
+      run: |
+        # Не даем джобе завершиться, пока не истечет timeout
+        while kill -0 $(cat sshx.pid) 2>/dev/null; do
+          sleep 30
+        done
